@@ -24,6 +24,7 @@ namespace OCA\Duo\Service;
 use OCP\IUser;
 use OCP\ISession;
 use OCP\IURLGenerator;
+use OCP\IRequest;
 use OCP\Template;
 
 use Duo\DuoUniversal\Client;
@@ -40,6 +41,9 @@ class DuoService implements IDuoService {
     /** @var IURLGenerator */
     private $urlGenerator;
 
+    /** @var IRequest */
+    private $request;
+
     /**
      * Check if a given ip is in a network
      * @param  string $ip    IP to check in IPV4 format eg. 127.0.0.1
@@ -54,12 +58,18 @@ class DuoService implements IDuoService {
         list($range, $netmask) = explode('/', $range, 2);
         $range_decimal = ip2long($range);
         $ip_decimal = ip2long($ip);
+        // ip2long() returns false for IPv6 and for empty/invalid input, and
+        // false & mask == 0 would match an empty range entry. Never match.
+        if ($range_decimal === false || $ip_decimal === false || !ctype_digit((string)$netmask) || (int)$netmask > 32) {
+            return false;
+        }
+        $netmask = (int)$netmask;
         $wildcard_decimal = pow(2, (32 - $netmask)) - 1;
         $netmask_decimal = ~ $wildcard_decimal;
         return (($ip_decimal & $netmask_decimal) == ($range_decimal & $netmask_decimal));
     }  
 
-    public function __construct($appName, ConfigService $configService, ISession $session, IURLGenerator $urlGenerator, \OCP\IRequest $request)
+    public function __construct($appName, ConfigService $configService, ISession $session, IURLGenerator $urlGenerator, IRequest $request)
     {
         $this->appName = $appName;
         $this->configService = $configService;
@@ -70,25 +80,81 @@ class DuoService implements IDuoService {
 
 
     /**
-     * Get IP address of client (either actual IP or from X-Forwarded-For header(s))
+     * Get the IP address of the client, for IP Bypass.
      *
-     * @param array $headers
+     * Forwarding headers (X-Forwarded-For, or whatever 'forwarded_for_headers'
+     * names) are only honored when the connecting peer is listed in the
+     * 'trusted_proxies' system config. The chain is then read right to left
+     * and the first address that isn't a trusted proxy is the client: proxies
+     * append to the header, so everything to the left of that is whatever the
+     * client chose to send. (ownCloud's IRequest::getRemoteAddress() takes the
+     * leftmost entry, which a client can spoof, so it isn't used here.)
+     *
+     * Fails closed: returns an empty array, so no bypass applies, when the
+     * client can't be identified reliably. In particular, a forwarding header
+     * from a peer that isn't a trusted proxy means either a spoof attempt or
+     * a reverse proxy missing from 'trusted_proxies'. Using the peer's address
+     * in that case would make every user appear to come from the proxy.
+     *
      * @return array
      */
-    public function getClient($headers) {
-        if (isset($headers['X-Forwarded-For'])) {
-            return explode(', ', $headers['X-Forwarded-For']);
+    public function getClient() {
+        $server = $this->request->server;
+        if (!is_array($server)) {
+            $server = [];
         }
-        else {
-            return array((string)trim(getenv('REMOTE_ADDR')));
+
+        $peer = isset($server['REMOTE_ADDR']) ? trim((string)$server['REMOTE_ADDR']) : '';
+        if ($peer === '' || filter_var($peer, FILTER_VALIDATE_IP) === false) {
+            return [];
         }
+
+        $trustedProxies = $this->configService->getSystemValue('trusted_proxies', []);
+        if (!is_array($trustedProxies)) {
+            $trustedProxies = [];
+        }
+        $forwardedHeaders = $this->configService->getSystemValue('forwarded_for_headers', ['HTTP_X_FORWARDED_FOR']);
+        if (!is_array($forwardedHeaders)) {
+            $forwardedHeaders = ['HTTP_X_FORWARDED_FOR'];
+        }
+
+        $chain = [];
+        foreach ($forwardedHeaders as $header) {
+            if (!empty($server[$header])) {
+                $chain = array_map('trim', explode(',', (string)$server[$header]));
+                break;
+            }
+        }
+
+        if (!in_array($peer, $trustedProxies, true)) {
+            if (!empty($chain)) {
+                $this->configService->warn(
+                    "IP Bypass not applied: request from $peer carries a forwarding header, but $peer is not in "
+                    . "'trusted_proxies'. If ownCloud is behind a reverse proxy, add it to 'trusted_proxies' in config.php."
+                );
+                return [];
+            }
+            return [$peer];
+        }
+
+        // The peer is a trusted proxy: walk the chain from the right.
+        foreach (array_reverse($chain) as $ip) {
+            if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+                return [];
+            }
+            if (!in_array($ip, $trustedProxies, true)) {
+                return [$ip];
+            }
+        }
+
+        // A trusted proxy sent no usable client address.
+        return [];
     }
 
     /**
      * @param IUser $user
-     * @param array $remote_ip
      */
-    public function userEnabled(IUser $user, $remote_ip)
+    public function userEnabled(IUser $user)
     {
         // First, check if Duo is globally enabled in settings
         if ($this->configService->getAppValue("globalEnabled") == true) {
@@ -103,10 +169,10 @@ class DuoService implements IDuoService {
           }
           if ($this->configService->getAppValue("ipEnabled") == true) {
               $ipList = $this->configService->getAppValue("ipList");
-              $ipListArray = explode(",", $ipList);
+              $ipListArray = array_filter(array_map('trim', explode(",", $ipList)), 'strlen');
               $networkList = $this->configService->getAppValue("networkList");
-              $networkListArray = explode(",", $networkList);
-              foreach ($remote_ip as $ip) { 
+              $networkListArray = array_filter(array_map('trim', explode(",", $networkList)), 'strlen');
+              foreach ($this->getClient() as $ip) {
                   if (in_array($ip,$ipListArray)) {
                       return false;
                   }
@@ -137,11 +203,16 @@ class DuoService implements IDuoService {
         $clientSecret = $this->configService->getAppValue("client_secret");
         $host         = $this->configService->getAppValue("host");
 
-        // Construct the URL to the standalone callback file directly.
-        // We can't use the app framework router here because OC blocks app
-        // routes during 2FA pending state via OC_Util::checkLoggedIn().
-        $appWebPath  = \OC_App::getAppWebPath('duo');
-        $redirectUri = $this->urlGenerator->getAbsoluteURL($appWebPath . '/duo_callback.php');
+        // Duo redirects back to ownCloud's own 2FA challenge page, which is
+        // reachable while 2FA is pending (app routes are not). Going through
+        // the core router avoids a standalone PHP entry point, which breaks
+        // with pretty URLs, symlinked app folders and nginx (issue #28).
+        // Requires 'http.cookie.samesite' => 'Lax' so the session cookie is
+        // sent on Duo's cross-site redirect back.
+        $redirectUri = $this->urlGenerator->linkToRouteAbsolute(
+            'core.TwoFactorChallenge.showChallenge',
+            ['challengeProviderId' => 'duo']
+        );
 
         return new Client($clientId, $clientSecret, $host, $redirectUri);
     }
@@ -160,12 +231,20 @@ class DuoService implements IDuoService {
             $duoClient = $this->buildDuoClient();
             $duoClient->healthCheck();
 
-            // If returning from Duo callback, the code arrives as a query param.
-            // Store it in session now (we're in the correct session here) and
-            // set pending flag so the template auto-submits.
-            $incomingCode = $this->request->getParam('duo_code', null);
-            if (!empty($incomingCode)) {
-                $this->session->set('duo_code', $incomingCode);
+            // When Duo redirects back, the code and state arrive as query
+            // params. Only accept the code if the state matches the nonce we
+            // issued for this session, then store it so the template
+            // auto-submits and validateChallenge() can exchange it.
+            $incomingCode  = (string)$this->request->getParam('duo_code', '');
+            $incomingState = (string)$this->request->getParam('state', '');
+            if ($incomingCode !== '') {
+                $savedNonce = (string)$this->session->get('duo_nonce');
+                $this->session->remove('duo_nonce');
+                if ($savedNonce !== '' && hash_equals($savedNonce, $incomingState)) {
+                    $this->session->set('duo_code', $incomingCode);
+                } else {
+                    $this->configService->log('Duo state mismatch for ' . $user->getUID() . ', restarting authentication');
+                }
             }
 
             $hasPendingCode = !empty($this->session->get('duo_code'));

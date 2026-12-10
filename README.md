@@ -24,6 +24,28 @@ Existing v2 applications configured in the Duo Admin panel should still work wit
 
 If the plugin detects existing **IKEY** and **SKEY** values, it will automatically migrate these values to the new **Client ID** and **Client Secret** fields in the settings panel. According to Duo, once a v2 application tries to authenticate for the first time using the v4 framework, the application will get migrated to v4 behind-the-scenes on Duo's side (I have not tested this however).
 
+## IP Bypass behind a reverse proxy
+
+**Required from v3.0.3 if you use IP Bypass and ownCloud sits behind a reverse proxy or load balancer (HAProxy, nginx, Traefik, etc.).**
+
+The plugin only reads the client's address from `X-Forwarded-For` when the request comes from a proxy listed in `trusted_proxies` in `<owncloud_root>/config/config.php`:
+
+```
+'trusted_proxies' => ['10.0.0.5'],
+// Only needed if your proxy uses a header other than X-Forwarded-For:
+// 'forwarded_for_headers' => ['HTTP_X_REAL_IP'],
+```
+
+`trusted_proxies` takes exact IP addresses (no CIDR ranges), matching ownCloud's own handling of this setting.
+
+How the plugin behaves:
+
+- **Proxy listed in `trusted_proxies`:** the plugin reads `X-Forwarded-For` from right to left and uses the first address that isn't a trusted proxy. A client-supplied value further left is ignored, so it can't be used to fake an address on the bypass list.
+- **Proxy not listed, and it sends `X-Forwarded-For`:** IP Bypass is not applied and **everyone gets the Duo prompt**. A warning is written to the ownCloud log. Add the proxy to `trusted_proxies` to restore bypass.
+- **Proxy not listed, and it sends no forwarding header:** every request appears to come from the proxy itself. **Do not put the proxy's address, or a network containing it, in the IP Bypass list in this setup, or every user will skip Duo.** Configure the proxy to send `X-Forwarded-For` and list it in `trusted_proxies`.
+
+Before v3.0.3, the plugin trusted `X-Forwarded-For` from any client, so anyone could send a header containing an address on the bypass list and skip Duo. If you had IP Bypass enabled on an earlier version, upgrade.
+
 ## Requirements
 
 - PHP >=7.4
@@ -74,6 +96,7 @@ To change the LDAP settings so that the internal identifier uses the username in
 
 ### Added features
 
+- December 10, 2026 (v3.0.3): Duo now redirects back to ownCloud's native 2FA challenge page instead of the standalone `duo_callback.php`, which fixes login loops with pretty URLs, symlinked app folders and nginx ([issue #28](https://github.com/elie195/duo_provider/issues/28)). **Security fixes for IP Bypass:** the client address can no longer be spoofed with an `X-Forwarded-For` header, and IPv6 clients no longer skip Duo when the network list is empty. **If ownCloud is behind a reverse proxy and you use IP Bypass, you must now add the proxy to `trusted_proxies`.** See [IP Bypass behind a reverse proxy](#ip-bypass-behind-a-reverse-proxy).
 - April 22, 2026: Bugfix
 - April 8, 2026: Migrated plugin from iframe-based SDK v2 to SDK v4 with Universal Prompt
 - August 21, 2017: Added a "Generate" button in the Admin panel for the AKEY field. This allows an administrator to easily generate a new AKEY.
