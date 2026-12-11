@@ -97,6 +97,7 @@ To change the LDAP settings so that the internal identifier uses the username in
 ### Added features
 
 - December 10, 2026 (v3.0.3): Duo now redirects back to ownCloud's native 2FA challenge page instead of the standalone `duo_callback.php`, which fixes login loops with pretty URLs, symlinked app folders and nginx ([issue #28](https://github.com/elie195/duo_provider/issues/28)). **Security fixes for IP Bypass:** the client address can no longer be spoofed with an `X-Forwarded-For` header, and IPv6 clients no longer skip Duo when the network list is empty. **If ownCloud is behind a reverse proxy and you use IP Bypass, you must now add the proxy to `trusted_proxies`.** See [IP Bypass behind a reverse proxy](#ip-bypass-behind-a-reverse-proxy).
+- December 10, 2026 (v3.0.3): New setting "Redirect to Duo automatically?" skips the "Authenticate with Duo" button and sends users straight to Duo after the password step. It stays off for one page load after a failed or rejected attempt, so the error is shown instead of bouncing back to Duo.
 - April 22, 2026: Bugfix
 - April 8, 2026: Migrated plugin from iframe-based SDK v2 to SDK v4 with Universal Prompt
 - August 21, 2017: Added a "Generate" button in the Admin panel for the AKEY field. This allows an administrator to easily generate a new AKEY.

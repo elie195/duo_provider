@@ -53,9 +53,10 @@ class AdminController extends Controller {
      * @param string $networkList
      * @param string $netbiosDomain
      * @param bool $netbiosEnabled
+     * @param bool $autoRedirect
      * @return DataResponse
      */
-    public function saveSettings($client_id, $client_secret, $host, $globalEnabled, $ipEnabled, $ldapEnabled, $ipList, $networkList, $netbiosDomain, $netbiosEnabled) {
+    public function saveSettings($client_id, $client_secret, $host, $globalEnabled, $ipEnabled, $ldapEnabled, $ipList, $networkList, $netbiosDomain, $netbiosEnabled, $autoRedirect = false) {
         $this->configService->setAppValue("client_id",      $client_id);
         $this->configService->setAppValue("client_secret",  $client_secret);
         $this->configService->setAppValue("host",           $host);
@@ -66,6 +67,7 @@ class AdminController extends Controller {
         $this->configService->setAppValue("networkList",    $networkList);
         $this->configService->setAppValue("netbiosDomain",  $netbiosDomain);
         $this->configService->setAppValue("netbiosEnabled", $netbiosEnabled);
+        $this->configService->setAppValue("autoRedirect",   $autoRedirect);
         return new DataResponse(['status' => 'success']);
     }
 

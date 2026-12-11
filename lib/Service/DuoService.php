@@ -237,6 +237,21 @@ class DuoService implements IDuoService {
             // auto-submits and validateChallenge() can exchange it.
             $incomingCode  = (string)$this->request->getParam('duo_code', '');
             $incomingState = (string)$this->request->getParam('state', '');
+
+            // Never auto-redirect straight after something went wrong, or the
+            // user would bounce back to Duo without seeing the error.
+            $suppressAutoRedirect = false;
+            if ($this->session->get('duo_failed')) {
+                $this->session->remove('duo_failed');
+                $suppressAutoRedirect = true;
+            }
+            $incomingError = (string)$this->request->getParam('error', '');
+            if ($incomingError !== '') {
+                $this->configService->log('Duo returned an error for ' . $user->getUID() . ': ' . $incomingError
+                    . ' ' . (string)$this->request->getParam('error_description', ''));
+                $suppressAutoRedirect = true;
+            }
+
             if ($incomingCode !== '') {
                 $savedNonce = (string)$this->session->get('duo_nonce');
                 $this->session->remove('duo_nonce');
@@ -244,6 +259,7 @@ class DuoService implements IDuoService {
                     $this->session->set('duo_code', $incomingCode);
                 } else {
                     $this->configService->log('Duo state mismatch for ' . $user->getUID() . ', restarting authentication');
+                    $suppressAutoRedirect = true;
                 }
             }
 
@@ -261,12 +277,15 @@ class DuoService implements IDuoService {
             }
 
             $tmpl->assign('duo_code_pending', $hasPendingCode);
+            $tmpl->assign('duo_auto_redirect', !$hasPendingCode && !$suppressAutoRedirect
+                && $this->configService->getAppValue('autoRedirect') == true);
             $tmpl->assign('duo_error', null);
 
         } catch (DuoException $e) {
             $this->configService->log('Duo error: ' . $e->getMessage());
             $tmpl->assign('duo_auth_url', '');
             $tmpl->assign('duo_code_pending', false);
+            $tmpl->assign('duo_auto_redirect', false);
             $tmpl->assign('duo_error', $e->getMessage());
         }
 
@@ -290,6 +309,7 @@ class DuoService implements IDuoService {
 
         if (empty($code) || $savedUsername !== $user->getUID()) {
             $this->configService->log('Duo validation failed for ' . $user->getUID());
+            $this->session->set('duo_failed', true);
             return false;
         }
 
@@ -300,6 +320,7 @@ class DuoService implements IDuoService {
             return true;
         } catch (DuoException $e) {
             $this->configService->log('Duo exchange failed: ' . $e->getMessage());
+            $this->session->set('duo_failed', true);
             return false;
         }
     }

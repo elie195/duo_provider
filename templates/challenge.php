@@ -11,7 +11,7 @@
 <?php else: ?>
 <p class="info"><?php p($l->t('You will be redirected to Duo Security to complete authentication.')); ?></p>
 <p class="btn">
-    <a href="<?php p($_['duo_auth_url']); ?>" class="button primary">
+    <a href="<?php p($_['duo_auth_url']); ?>" id="duo-auth-link" class="button primary" data-auto-redirect="<?php p(!empty($_['duo_auto_redirect']) ? '1' : '0'); ?>">
         <?php p($l->t('Authenticate with Duo')); ?>
     </a>
 </p>
