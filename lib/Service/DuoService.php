@@ -197,7 +197,7 @@ class DuoService implements IDuoService {
      * @return Client
      * @throws DuoException
      */
-    private function buildDuoClient(): Client
+    protected function buildDuoClient(): Client
     {
         $clientId     = $this->configService->getAppValue("client_id");
         $clientSecret = $this->configService->getAppValue("client_secret");

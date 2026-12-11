@@ -46,6 +46,17 @@ How the plugin behaves:
 
 Before v3.0.3, the plugin trusted `X-Forwarded-For` from any client, so anyone could send a header containing an address on the bypass list and skip Duo. If you had IP Bypass enabled on an earlier version, upgrade.
 
+## Running the tests
+
+The unit tests live in `tests/` and run in Docker on PHP 7.4 (the version ownCloud 10 uses); no ownCloud installation is needed:
+
+```
+sh tests/run.sh                    # whole suite
+sh tests/run.sh --filter GetClient # one test class
+```
+
+Test dependencies (PHPUnit) are installed into `tests/vendor`, which is gitignored. The app's own `vendor/` is left alone, and `tests/` is excluded from the signed package. The Gitea "Tests" workflow runs the suite on every push.
+
 ## Requirements
 
 - PHP >=7.4

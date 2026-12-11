@@ -25,6 +25,7 @@ jobs:
           cp -r "$GITHUB_WORKSPACE/." "$STAGING"
           rm -rf "$STAGING/.git"
           rm -rf "$STAGING/.gitea"
+          rm -rf "$STAGING/tests"  # test suite and its deps are not shipped
           echo "STAGING=$STAGING" >> $GITHUB_ENV
       
       - name: Debug staging

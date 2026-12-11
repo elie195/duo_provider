@@ -1,0 +1,14 @@
+{
+    "name": "elie195/duo_provider-tests",
+    "description": "Test-only dependencies. Installed into tests/vendor, which is gitignored and never shipped with the app.",
+    "license": "AGPL-3.0-only",
+    "require-dev": {
+        "phpunit/phpunit": "^9.6"
+    },
+    "config": {
+        "platform": {
+            "php": "7.4.33"
+        },
+        "sort-packages": true
+    }
+}
