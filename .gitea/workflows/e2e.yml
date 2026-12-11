@@ -1,0 +1,31 @@
+name: E2E
+
+# End-to-end tests against the official owncloud/server image and a fake Duo.
+# Kept off regular branch pushes to spare the runner; start it from the
+# Actions tab for a branch.
+#   http:    no browser, ~200 MB RAM (default)
+#   browser: real Chromium, ~700 MB RAM peak and a ~0.9 GB image download
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "http (light) or browser (real Chromium, needs ~1 GB free RAM)"
+        type: choice
+        default: http
+        options:
+          - http
+          - browser
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest  # plain runner, no container:
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run end-to-end tests
+        run: sh tests/e2e/run.sh "${{ inputs.mode || 'http' }}"

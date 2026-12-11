@@ -44,6 +44,19 @@ How the plugin behaves:
 - **Proxy not listed, and it sends `X-Forwarded-For`:** IP Bypass is not applied and **everyone gets the Duo prompt**. A warning is written to the ownCloud log. Add the proxy to `trusted_proxies` to restore bypass.
 - **Proxy not listed, and it sends no forwarding header:** every request appears to come from the proxy itself. **Do not put the proxy's address, or a network containing it, in the IP Bypass list in this setup, or every user will skip Duo.** Configure the proxy to send `X-Forwarded-For` and list it in `trusted_proxies`.
 
+### Official `owncloud/server` Docker image: fix Apache's `mod_remoteip` first
+
+The official image enables Apache's `mod_remoteip` with only `RemoteIPHeader X-Forwarded-For` (in `/etc/apache2/conf-enabled/remoteip.conf`) and no list of trusted proxies. Apache then replaces the client address with whatever `X-Forwarded-For` says, **for any client**, and removes the header before ownCloud runs. Neither this plugin nor ownCloud can tell the address was supplied by the client, so IP Bypass can be spoofed regardless of `trusted_proxies`. This also affects ownCloud itself (logs and anything else that relies on the client address).
+
+If you use IP Bypass on that image, replace that file (for example with a volume mount) so Apache only accepts the header from your reverse proxy:
+
+```
+RemoteIPHeader X-Forwarded-For
+RemoteIPInternalProxy 10.0.0.0/8
+```
+
+Use your proxy's address or network; CIDR ranges are accepted. With this in place Apache hands ownCloud the real client address, and `trusted_proxies` is not needed for the plugin. If there is no reverse proxy in front of the container, remove `remoteip.conf` instead.
+
 Before v3.0.3, the plugin trusted `X-Forwarded-For` from any client, so anyone could send a header containing an address on the bypass list and skip Duo. If you had IP Bypass enabled on an earlier version, upgrade.
 
 ## Running the tests
@@ -56,6 +69,19 @@ sh tests/run.sh --filter GetClient # one test class
 ```
 
 Test dependencies (PHPUnit) are installed into `tests/vendor`, which is gitignored. The app's own `vendor/` is left alone, and `tests/` is excluded from the signed package. The Gitea "Tests" workflow runs the suite on every push.
+
+### End-to-end tests
+
+`tests/e2e/run.sh` starts the official `owncloud/server` image, installs the app the way that image expects (under `custom/`, a symlink to `/mnt/data/apps`, with pretty URLs on), runs a fake Duo server, and logs in for real:
+
+```
+sh tests/e2e/run.sh            # http mode: no browser, ~200 MB RAM
+sh tests/e2e/run.sh browser    # real Chromium via Playwright, ~700 MB RAM
+sh tests/e2e/run.sh http happy_path tampered_state   # selected scenarios
+KEEP=1 sh tests/e2e/run.sh     # leave the containers running afterwards
+```
+
+Browser mode also covers `js/duo.js` (form submission, auto-redirect) and the `SameSite` cookie requirement: one scenario checks that login fails with `Strict`. The Gitea "E2E" workflow runs http mode on pushes to master; start it from the Actions tab to run it on a branch or in browser mode.
 
 ## Requirements
 
