@@ -81,7 +81,7 @@ sh tests/e2e/run.sh http happy_path tampered_state   # selected scenarios
 KEEP=1 sh tests/e2e/run.sh     # leave the containers running afterwards
 ```
 
-Browser mode also covers `js/duo.js` (form submission, auto-redirect) and the `SameSite` cookie requirement: one scenario checks that login fails with `Strict`. The Gitea "E2E" workflow runs both modes on pushes to master (browser mode covers the login flow; http mode adds the trusted-proxy cases). Start it from the Actions tab to run it on a branch, or to pick one mode.
+Browser mode also covers `js/duo.js` (form submission, auto-redirect) and the `SameSite` cookie requirement: one scenario checks that login fails with `Strict`. The Gitea "E2E" workflow runs both modes on pull requests into master and on pushes to master (browser mode covers the login flow; http mode adds the trusted-proxy cases). Start it from the Actions tab to run it on a branch, or to pick one mode.
 
 ## Requirements
 

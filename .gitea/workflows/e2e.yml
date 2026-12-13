@@ -1,12 +1,16 @@
 name: E2E
 
 # End-to-end tests against the official owncloud/server image and a fake Duo.
-# Runs on pushes to master; start it from the Actions tab for a branch.
+# Runs on pull requests into master and on pushes to master; start it from
+# the Actions tab to run it on a branch.
 #   http:    no browser; covers trusted-proxy handling (~200 MB RAM)
 #   browser: real Chromium; covers js/duo.js and the SameSite=Lax
 #            requirement (~700 MB RAM peak, ~0.9 GB image download once)
 on:
   push:
+    branches:
+      - master
+  pull_request:
     branches:
       - master
   workflow_dispatch:
