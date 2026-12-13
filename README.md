@@ -52,10 +52,10 @@ If you use IP Bypass on that image, replace that file (for example with a volume
 
 ```
 RemoteIPHeader X-Forwarded-For
-RemoteIPInternalProxy 10.0.0.0/8
+RemoteIPInternalProxy 10.0.5.20
 ```
 
-Use your proxy's address or network; CIDR ranges are accepted. With this in place Apache hands ownCloud the real client address, and `trusted_proxies` is not needed for the plugin. If there is no reverse proxy in front of the container, remove `remoteip.conf` instead.
+List only your proxy's own address (or a CIDR range that contains nothing but proxies, such as a dedicated Docker overlay subnet). **Never use a range that also contains clients**, such as your LAN: Apache reads `X-Forwarded-For` from right to left and keeps going while the address it finds is in this list, so a client inside the range would be treated as a proxy and could supply its own address. With this in place Apache hands ownCloud the real client address, and `trusted_proxies` is not needed for the plugin. If there is no reverse proxy in front of the container, remove `remoteip.conf` instead.
 
 Before v3.0.3, the plugin trusted `X-Forwarded-For` from any client, so anyone could send a header containing an address on the bypass list and skip Duo. If you had IP Bypass enabled on an earlier version, upgrade.
 
@@ -82,6 +82,10 @@ KEEP=1 sh tests/e2e/run.sh     # leave the containers running afterwards
 ```
 
 Browser mode also covers `js/duo.js` (form submission, auto-redirect) and the `SameSite` cookie requirement: one scenario checks that login fails with `Strict`. The Gitea "E2E" workflow runs both modes on pull requests into master and on pushes to master (browser mode covers the login flow; http mode adds the trusted-proxy cases). Start it from the Actions tab to run it on a branch, or to pick one mode.
+
+### Swarm test lab
+
+`tests/swarm-lab/` recreates the issue #28 environment on a single VM: the official image on Docker Swarm behind HAProxy doing TLS, with LDAP users and your real Duo account. See its README.
 
 ## Requirements
 

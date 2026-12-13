@@ -1,3 +1,6 @@
 duo.ini
 duo.conf
 tests/vendor/
+tests/swarm-lab/lab.env
+tests/swarm-lab/certs/
+tests/swarm-lab/rendered/
