@@ -68,7 +68,7 @@ Then open `https://<LAB_HOSTNAME>`, log in as `admin`, open the **Duo MFA** sect
 | Auto-redirect | Turn on "Redirect to Duo automatically?", log in again | Goes straight to Duo, no button |
 | Denied in Duo | With auto-redirect on, deny the push | You land on the button with an error, not back at Duo |
 | App signature | Admin settings, or `docker exec <ownCloud container> occ integrity:check-app duo` | No integrity errors for the signed tarball |
-| Forged client address ignored | `./check-remoteip.sh` on the VM | `OK: Apache recorded <your address> …` |
+| Forged client address ignored | `./check-remoteip.sh` on the VM | `OK: Apache ignored the forged 203.0.113.5 …` |
 | IP Bypass | Advanced settings: enable IP Bypass, add your client's LAN address, log in | No Duo prompt; from another machine there is one |
 | Image default is spoofable | Comment out the `configs:` entry under `owncloud` in `stack.yml`, redeploy, run `./check-remoteip.sh` | `SPOOFABLE: …`, which reproduces what the reporter's setup does today |
 
