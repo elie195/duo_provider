@@ -65,7 +65,8 @@ class Application extends App
             return new AdminController(
                 $c->query('AppName'),
                 $c->query('Request'),
-                $c->query('ConfigService')
+                $c->query('ConfigService'),
+                $c->query('ServerContainer')->getUserSession()
             );
         });
 

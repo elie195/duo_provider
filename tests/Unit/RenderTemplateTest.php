@@ -111,7 +111,8 @@ class RenderTemplateTest extends TestCase {
 
         $vars = $this->render($h, $client);
 
-        $this->assertSame('Duo is down', $vars['duo_error']);
+        $this->assertTrue($vars['duo_error']);
+        $this->assertStringContainsString('Duo is down', $h->logger->errors[0][0], 'details go to the log');
         $this->assertSame('', $vars['duo_auth_url']);
         $this->assertFalse($vars['duo_auto_redirect']);
     }
@@ -145,11 +146,40 @@ class RenderTemplateTest extends TestCase {
     }
 
     public function testNoAutoRedirectWhenDuoReturnsError(): void {
-        $h = new Harness(['error' => 'access_denied', 'error_description' => 'User denied']);
+        $h = new Harness(['error' => 'access_denied', 'error_description' => 'User denied', 'state' => 'nonce-abcdefghijklmnopqrstuvwxyz']);
         $h->config->app = ['autoRedirect' => '1'];
+        $h->session->set('duo_nonce', 'nonce-abcdefghijklmnopqrstuvwxyz');
 
         $this->assertFalse($this->render($h)['duo_auto_redirect']);
         $this->assertStringContainsString('access_denied', $h->logger->errors[0][0]);
+    }
+
+    public function testDuoErrorLoggedOncePerAttempt(): void {
+        // Replaying the same error URL must not add log lines: the state
+        // only matches the attempt it came from
+        $h = new Harness(['error' => 'access_denied', 'state' => 'nonce-abcdefghijklmnopqrstuvwxyz']);
+        $h->session->set('duo_nonce', 'nonce-abcdefghijklmnopqrstuvwxyz');
+
+        $this->render($h);
+        $this->render($h);
+        $this->render($h);
+        $this->assertCount(1, $h->logger->errors);
+    }
+
+    public function testDuoErrorWithoutMatchingStateIsNotLogged(): void {
+        $h = new Harness(['error' => str_repeat('x', 5000)]);
+        $h->config->app = ['autoRedirect' => '1'];
+
+        $this->assertFalse($this->render($h)['duo_auto_redirect'], 'still no bounce back to Duo');
+        $this->assertSame([], $h->logger->errors);
+    }
+
+    public function testDuoErrorLogIsTruncated(): void {
+        $h = new Harness(['error' => str_repeat('e', 5000), 'error_description' => str_repeat('d', 5000), 'state' => 'nonce-abcdefghijklmnopqrstuvwxyz']);
+        $h->session->set('duo_nonce', 'nonce-abcdefghijklmnopqrstuvwxyz');
+
+        $this->render($h);
+        $this->assertLessThan(400, strlen($h->logger->errors[0][0]));
     }
 
     public function testNoAutoRedirectOnceAfterFailedVerification(): void {

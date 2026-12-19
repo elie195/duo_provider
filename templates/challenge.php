@@ -1,7 +1,7 @@
 <?php if (!empty($_['duo_error'])): ?>
 <div class="duo-error">
     <p class="info"><?php p($l->t('Duo authentication is currently unavailable.')); ?></p>
-    <p class="info"><small><?php p($_['duo_error']); ?></small></p>
+    <p class="info"><small><?php p($l->t('Please try again later. If this keeps happening, contact your administrator.')); ?></small></p>
 </div>
 <?php elseif ($_['duo_code_pending']): ?>
 <form method="POST" id="duo-verify-form">

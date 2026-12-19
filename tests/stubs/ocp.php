@@ -35,6 +35,11 @@ namespace OCP {
         public function deleteAppValues($appName);
     }
 
+    interface IUserSession {
+        /** @return IUser|null */
+        public function getUser();
+    }
+
     interface ILogger {
         public function error($message, array $context = []);
         public function warning($message, array $context = []);

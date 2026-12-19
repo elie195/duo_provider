@@ -23,23 +23,32 @@ namespace OCA\Duo\Controller;
 
 use OCA\Duo\Service\ConfigService;
 use OCP\IRequest;
+use OCP\IUserSession;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Controller;
 
 class AdminController extends Controller {
 
+    /** Settings that are on/off switches, shown as on/off in the log */
+    private const SWITCHES = ['globalEnabled', 'ipEnabled', 'ldapEnabled', 'netbiosEnabled', 'autoRedirect'];
+
     /** @var ConfigService */
     private $configService;
-   
+
+    /** @var IUserSession */
+    private $userSession;
+
     /**
      * @param string $AppName
      * @param IRequest $request
      * @param ConfigService $configService
+     * @param IUserSession $userSession
      */
-    public function __construct($AppName, IRequest $request, ConfigService $configService) {
+    public function __construct($AppName, IRequest $request, ConfigService $configService, IUserSession $userSession) {
         parent::__construct($AppName, $request);
         $this->configService = $configService;
+        $this->userSession = $userSession;
     }
 
     /**
@@ -57,17 +66,42 @@ class AdminController extends Controller {
      * @return DataResponse
      */
     public function saveSettings($client_id, $client_secret, $host, $globalEnabled, $ipEnabled, $ldapEnabled, $ipList, $networkList, $netbiosDomain, $netbiosEnabled, $autoRedirect = false) {
-        $this->configService->setAppValue("client_id",      $client_id);
-        $this->configService->setAppValue("client_secret",  $client_secret);
-        $this->configService->setAppValue("host",           $host);
-        $this->configService->setAppValue("globalEnabled",  $globalEnabled);
-        $this->configService->setAppValue("ipEnabled",      $ipEnabled);
-        $this->configService->setAppValue("ldapEnabled",    $ldapEnabled);
-        $this->configService->setAppValue("ipList",         $ipList);
-        $this->configService->setAppValue("networkList",    $networkList);
-        $this->configService->setAppValue("netbiosDomain",  $netbiosDomain);
-        $this->configService->setAppValue("netbiosEnabled", $netbiosEnabled);
-        $this->configService->setAppValue("autoRedirect",   $autoRedirect);
+        $new = [
+            'client_id'      => $client_id,
+            'client_secret'  => $client_secret,
+            'host'           => $host,
+            'globalEnabled'  => $globalEnabled,
+            'ipEnabled'      => $ipEnabled,
+            'ldapEnabled'    => $ldapEnabled,
+            'ipList'         => $ipList,
+            'networkList'    => $networkList,
+            'netbiosDomain'  => $netbiosDomain,
+            'netbiosEnabled' => $netbiosEnabled,
+            'autoRedirect'   => $autoRedirect,
+        ];
+
+        $changes = [];
+        foreach ($new as $key => $value) {
+            $old = $this->configService->getAppValue($key);
+            if (in_array($key, self::SWITCHES, true)) {
+                $wasOn = $old == true;
+                $isOn = $value == true;
+                if ($wasOn !== $isOn) {
+                    $changes[] = "$key " . ($wasOn ? 'on' : 'off') . ' -> ' . ($isOn ? 'on' : 'off');
+                }
+            } elseif ((string)$old !== (string)$value) {
+                // Never write the secret to the log
+                $changes[] = $key === 'client_secret'
+                    ? 'client_secret changed'
+                    : "$key '" . $old . "' -> '" . $value . "'";
+            }
+            $this->configService->setAppValue($key, $value);
+        }
+
+        // Settings that weaken or disable 2FA should leave a trace
+        if (!empty($changes)) {
+            $this->configService->warn('Duo settings changed by ' . $this->currentUid() . ': ' . implode(', ', $changes));
+        }
         return new DataResponse(['status' => 'success']);
     }
 
@@ -76,7 +110,13 @@ class AdminController extends Controller {
      */
     public function resetSettings() {
         $this->configService->deleteAppValues();
+        $this->configService->warn('Duo settings cleared by ' . $this->currentUid() . ': the Duo app is now disabled, so Duo is off for all users');
         return new DataResponse(['status' => 'success']);
+    }
+
+    private function currentUid() {
+        $user = $this->userSession->getUser();
+        return $user === null ? '(unknown user)' : $user->getUID();
     }
 
 }

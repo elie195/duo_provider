@@ -4,3 +4,9 @@ tests/vendor/
 tests/swarm-lab/lab.env
 tests/swarm-lab/certs/
 tests/swarm-lab/rendered/
+
+# Libraries' demo apps and tests (composer re-adds them; never ship them)
+vendor/*/*/example/
+vendor/*/*/examples/
+vendor/*/*/tests/
+vendor/*/*/.github/

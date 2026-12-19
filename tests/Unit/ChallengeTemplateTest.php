@@ -41,10 +41,10 @@ class ChallengeTemplateTest extends TestCase {
         $this->assertStringNotContainsString('duo-auth-link', $html);
     }
 
-    public function testErrorIsShownAndEscaped(): void {
-        $html = $this->render(['duo_error' => '<script>x</script>']);
+    public function testErrorShowsGenericMessageOnly(): void {
+        $html = $this->render(['duo_error' => true]);
         $this->assertStringContainsString('Duo authentication is currently unavailable.', $html);
-        $this->assertStringContainsString('&lt;script&gt;', $html);
+        $this->assertStringContainsString('contact your administrator', $html);
         $this->assertStringNotContainsString('duo-auth-link', $html);
         $this->assertStringNotContainsString('duo-verify-form', $html);
     }

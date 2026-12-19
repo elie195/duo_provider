@@ -16,7 +16,7 @@ This plugin has been updated to use Duo Security's Web SDK v4 since v2 has been 
 
 This change is necessary in order for Duo to be able to pass its authentication response back to the plugin for verification. This is because ownCloud sets `SameSite=Strict` on cookies by default, so a redirect flow like this isn't possible with this setting (the session cookie isn't sent back to ownCloud when Duo performs the redirect back to ownCloud unless it's set to `Lax`, in which case it will send these cookies when top-level redirects are performed like in this case).
 
-`Lax` still protects against CSRF on POST requests and it only allows the cookie to be sent on top-level GET navigations. `Strict` simply does not work for OAuth/OIDC redirect flows like this.
+`Lax` still protects against CSRF on POST requests and it only allows the cookie to be sent on top-level GET navigations. `Strict` simply does not work for OAuth/OIDC redirect flows like this. Requests that change something, including this plugin's settings, also require ownCloud's CSRF token, so they stay protected with `Lax`.
 
 ---
 
@@ -44,6 +44,8 @@ How the plugin behaves:
 - **Proxy not listed, and it sends `X-Forwarded-For`:** IP Bypass is not applied and **everyone gets the Duo prompt**. A warning naming the proxy's address is written to the ownCloud log, once per session. Add the proxy to `trusted_proxies` to restore bypass (on the official Docker image, fix `mod_remoteip` instead, as described below).
 - **Proxy not listed, and it sends no forwarding header:** every request appears to come from the proxy itself. **Do not put the proxy's address, or a network containing it, in the IP Bypass list in this setup, or every user will skip Duo.** Configure the proxy to send `X-Forwarded-For` and list it in `trusted_proxies`.
 
+The proxy must **add** the client's address to `X-Forwarded-For` (HAProxy `option forwardfor`, nginx `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`) or replace the header with it. A proxy that passes on the header the client sent (for example nginx with `$http_x_forwarded_for`) lets the client choose its address. The same applies to any header named in `forwarded_for_headers`: the proxy must set it, never pass the client's value through.
+
 ### Official `owncloud/server` Docker image: fix Apache's `mod_remoteip` first
 
 The official image enables Apache's `mod_remoteip` with only `RemoteIPHeader X-Forwarded-For` (in `/etc/apache2/conf-enabled/remoteip.conf`) and no list of trusted proxies. Apache then replaces the client address with whatever `X-Forwarded-For` says, **for any client**, and removes the header before ownCloud runs. Neither this plugin nor ownCloud can tell the address was supplied by the client, so IP Bypass can be spoofed regardless of `trusted_proxies`. This also affects ownCloud itself (logs and anything else that relies on the client address).
@@ -60,6 +62,26 @@ RemoteIPInternalProxy 10.0.5.20
 List only your proxy's own address (or a CIDR range that contains nothing but proxies, such as a dedicated Docker overlay subnet). **Never use a range that also contains clients**, such as your LAN: Apache reads `X-Forwarded-For` from right to left and keeps going while the address it finds is in this list, so a client inside the range would be treated as a proxy and could supply its own address. With this in place Apache hands ownCloud the real client address, and `trusted_proxies` is not needed for the plugin. If there is no reverse proxy in front of the container, remove `remoteip.conf` instead.
 
 Before v3.0.3, the plugin trusted `X-Forwarded-For` from any client, so anyone could send a header containing an address on the bypass list and skip Duo. If you had IP Bypass enabled on an earlier version, upgrade.
+
+## Security considerations
+
+### Duo's New User Policy
+
+The plugin sends the ownCloud username to Duo (with the NetBIOS domain in front, if that option is on). What happens when Duo doesn't know that username is decided by the **New User Policy** of the Duo application, not by the plugin:
+
+- **Allow access:** the user gets in with a password only. The plugin can't tell this apart from a successful Duo login.
+- **Require enrollment:** whoever logs in first enrolls a device for that user. Someone who only has the password can enroll their own phone.
+- **Deny access** (recommended): unknown users can't log in. Enroll users in Duo before turning the plugin on.
+
+Make sure ownCloud usernames match Duo usernames. With LDAP this needs the internal username attribute set (see [LDAP integration](#ldap-integration)), or ownCloud uses UUIDs that Duo never matches.
+
+### IP Bypass and LDAP Bypass extend to app passwords
+
+A login that skips Duo, through IP Bypass or LDAP Bypass, is a full ownCloud session. In it the user can create app passwords (Settings → Security) or connect sync clients, and ownCloud never asks for 2FA when those are used, from any address. So anyone who has a user's password and can reach a bypassed network once can get lasting access without Duo. Keep the IP Bypass list as small as possible, and check users' app passwords if a bypassed network may have been misused. LDAP Bypass means every LDAP user logs in with a password alone.
+
+### Settings changes are logged
+
+Every change to the Duo settings is written to the ownCloud log at warning level, with the admin who made it (the client secret only as "changed"). Watch for lines starting with `Duo settings changed by` or `Duo settings cleared by`: turning Duo off or widening IP Bypass shows up there.
 
 ## Running the tests
 
@@ -129,7 +151,7 @@ Browser mode also covers `js/duo.js` (form submission, auto-redirect) and the `S
 
 **HTTPS _MUST_ be enabled on your ownCloud server for this plugin to work!**
 
-**The "Clear settings" button in the settings will also disable the Duo plugin itself! Once the plugin is disabled, its settings won't show up on the "Additional" settings page. You must re-enable the app from the "Apps" settings page to get the Duo settings to show up again.**
+**The "Clear settings" button in the settings will also disable the Duo plugin itself, so Duo is off for every user until you re-enable it! Once the plugin is disabled, its settings won't show up on the "Additional" settings page. You must re-enable the app from the "Apps" settings page to get the Duo settings to show up again.** The button asks for confirmation, and the action is logged.
 
 ### LDAP integration
 
@@ -141,6 +163,7 @@ To change the LDAP settings so that the internal identifier uses the username in
 
 - December 10, 2026 (v3.0.3): Duo now redirects back to ownCloud's native 2FA challenge page instead of the standalone `duo_callback.php`, which fixes login loops with pretty URLs, symlinked app folders and nginx ([issue #28](https://github.com/elie195/duo_provider/issues/28)). **Security fixes for IP Bypass:** the client address can no longer be spoofed with an `X-Forwarded-For` header, and IPv6 clients no longer skip Duo when the network list is empty. **If ownCloud is behind a reverse proxy and you use IP Bypass, you must now add the proxy to `trusted_proxies`.** See [IP Bypass behind a reverse proxy](#ip-bypass-behind-a-reverse-proxy).
 - December 10, 2026 (v3.0.3): New setting "Redirect to Duo automatically?" skips the "Authenticate with Duo" button and sends users straight to Duo after the password step. It stays off for one page load after a failed or rejected attempt, so the error is shown instead of bouncing back to Duo.
+- December 18, 2026 (v3.0.3): Hardening from a security review. Changes to the Duo settings are now logged with the admin's name. "Clear settings" asks for confirmation and is a POST request. Error details from Duo are no longer shown to users (they're in the log), and Duo errors are logged at most once per login attempt. The release package no longer contains the Duo SDK's example app and tests. New [Security considerations](#security-considerations) section.
 - April 22, 2026: Bugfix
 - April 8, 2026: Migrated plugin from iframe-based SDK v2 to SDK v4 with Universal Prompt
 - August 21, 2017: Added a "Generate" button in the Admin panel for the AKEY field. This allows an administrator to easily generate a new AKEY.

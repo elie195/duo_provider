@@ -108,8 +108,11 @@
         });
 
         $('#reset-btn').click(function () {
+            if (!confirm("Clear all Duo settings? This also disables the Duo app, so Duo is off for all users until you re-enable it under Apps.")) {
+                return;
+            }
             var url = OC.generateUrl('/apps/duo/reset-settings');
-            $.get(url).done(function (response) {
+            $.post(url).done(function (response) {
                 $('#success-msg').attr("hidden", "hidden");
                 $('#reset-success-msg').removeAttr("hidden");
             });

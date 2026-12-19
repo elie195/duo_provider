@@ -265,8 +265,16 @@ class DuoService implements IDuoService {
             }
             $incomingError = (string)$this->request->getParam('error', '');
             if ($incomingError !== '') {
-                $this->configService->log('Duo returned an error for ' . $user->getUID() . ': ' . $incomingError
-                    . ' ' . (string)$this->request->getParam('error_description', ''));
+                // Log only a genuine return from Duo (state matches this
+                // attempt), so a user who passed the password step can't fill
+                // the log by repeating the URL. The nonce is replaced below,
+                // so each Duo attempt logs at most once.
+                $savedNonce = (string)$this->session->get('duo_nonce');
+                if ($savedNonce !== '' && hash_equals($savedNonce, $incomingState)) {
+                    $this->configService->log('Duo returned an error for ' . $user->getUID() . ': '
+                        . substr($incomingError, 0, 100) . ' '
+                        . substr((string)$this->request->getParam('error_description', ''), 0, 200));
+                }
                 $suppressAutoRedirect = true;
             }
 
@@ -300,11 +308,13 @@ class DuoService implements IDuoService {
             $tmpl->assign('duo_error', null);
 
         } catch (DuoException $e) {
+            // Details go to the log only: they can name internal hosts or
+            // reveal configuration problems, and the user can't act on them
             $this->configService->log('Duo error: ' . $e->getMessage());
             $tmpl->assign('duo_auth_url', '');
             $tmpl->assign('duo_code_pending', false);
             $tmpl->assign('duo_auto_redirect', false);
-            $tmpl->assign('duo_error', $e->getMessage());
+            $tmpl->assign('duo_error', true);
         }
 
         return $tmpl;

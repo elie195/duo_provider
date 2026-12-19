@@ -72,6 +72,12 @@ class FakeUrlGenerator implements IURLGenerator {
     }
 }
 
+class FakeUserSession implements \OCP\IUserSession {
+    public $user;
+    public function __construct($user = null) { $this->user = $user; }
+    public function getUser() { return $this->user; }
+}
+
 class FakeUser implements IUser {
     private $uid;
     private $backend;
