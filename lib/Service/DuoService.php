@@ -128,10 +128,7 @@ class DuoService implements IDuoService {
 
         if (!in_array($peer, $trustedProxies, true)) {
             if (!empty($chain)) {
-                $this->configService->warn(
-                    "IP Bypass not applied: request from $peer carries a forwarding header, but $peer is not in "
-                    . "'trusted_proxies'. If ownCloud is behind a reverse proxy, add it to 'trusted_proxies' in config.php."
-                );
+                $this->warnUntrustedForwarding($peer);
                 return [];
             }
             return [$peer];
@@ -149,6 +146,27 @@ class DuoService implements IDuoService {
 
         // A trusted proxy sent no usable client address.
         return [];
+    }
+
+    /**
+     * ownCloud asks whether 2FA applies on every request, so log this once
+     * per session (and again only if the peer changes), not on every request.
+     */
+    private function warnUntrustedForwarding($peer) {
+        if ($this->session->get('duo_ip_warning_peer') === $peer) {
+            return;
+        }
+        try {
+            $this->session->set('duo_ip_warning_peer', $peer);
+        } catch (\Exception $e) {
+            // Session already closed for this request: log without remembering
+        }
+        $this->configService->warn(
+            "IP Bypass not applied: request from $peer carries a forwarding header, but $peer is not in "
+            . "'trusted_proxies'. Behind a reverse proxy, either add the proxy to 'trusted_proxies' in config.php, "
+            . "or have the web server set the client address (for Apache's mod_remoteip, list the proxy in "
+            . "RemoteIPInternalProxy); see the Duo app's README. Logged once per session."
+        );
     }
 
     /**

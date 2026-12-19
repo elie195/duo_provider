@@ -25,6 +25,30 @@ class GetClientTest extends TestCase {
         $this->assertSame($expectWarning, count($h->logger->warnings) > 0, 'warning logged');
     }
 
+    public function testUntrustedForwardingWarnsOncePerSessionAndPeer(): void {
+        $h = new Harness([], ['REMOTE_ADDR' => self::PROXY, 'HTTP_X_FORWARDED_FOR' => '192.168.1.50']);
+
+        $this->assertSame([], $h->service()->getClient());
+        $this->assertSame([], $h->service()->getClient());
+        $this->assertCount(1, $h->logger->warnings, 'repeat request in the same session logs nothing');
+        $this->assertStringContainsString('RemoteIPInternalProxy', $h->logger->warnings[0][0]);
+
+        $h->request->server['REMOTE_ADDR'] = '10.10.0.9';
+        $this->assertSame([], $h->service()->getClient());
+        $this->assertCount(2, $h->logger->warnings, 'a different peer logs again');
+    }
+
+    public function testUntrustedForwardingStillWarnsWhenSessionIsClosed(): void {
+        $h = new Harness([], ['REMOTE_ADDR' => self::PROXY, 'HTTP_X_FORWARDED_FOR' => '192.168.1.50']);
+        $h->session = new class extends \OCA\Duo\Tests\FakeSession {
+            public function set($key, $value) { throw new \RuntimeException('Session has been closed'); }
+        };
+
+        $this->assertSame([], $h->service()->getClient());
+        $this->assertSame([], $h->service()->getClient());
+        $this->assertCount(2, $h->logger->warnings);
+    }
+
     public function cases(): array {
         $trusted = ['trusted_proxies' => [self::PROXY]];
         return [

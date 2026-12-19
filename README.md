@@ -41,12 +41,14 @@ The plugin only reads the client's address from `X-Forwarded-For` when the reque
 How the plugin behaves:
 
 - **Proxy listed in `trusted_proxies`:** the plugin reads `X-Forwarded-For` from right to left and uses the first address that isn't a trusted proxy. A client-supplied value further left is ignored, so it can't be used to fake an address on the bypass list.
-- **Proxy not listed, and it sends `X-Forwarded-For`:** IP Bypass is not applied and **everyone gets the Duo prompt**. A warning is written to the ownCloud log. Add the proxy to `trusted_proxies` to restore bypass.
+- **Proxy not listed, and it sends `X-Forwarded-For`:** IP Bypass is not applied and **everyone gets the Duo prompt**. A warning naming the proxy's address is written to the ownCloud log, once per session. Add the proxy to `trusted_proxies` to restore bypass (on the official Docker image, fix `mod_remoteip` instead, as described below).
 - **Proxy not listed, and it sends no forwarding header:** every request appears to come from the proxy itself. **Do not put the proxy's address, or a network containing it, in the IP Bypass list in this setup, or every user will skip Duo.** Configure the proxy to send `X-Forwarded-For` and list it in `trusted_proxies`.
 
 ### Official `owncloud/server` Docker image: fix Apache's `mod_remoteip` first
 
 The official image enables Apache's `mod_remoteip` with only `RemoteIPHeader X-Forwarded-For` (in `/etc/apache2/conf-enabled/remoteip.conf`) and no list of trusted proxies. Apache then replaces the client address with whatever `X-Forwarded-For` says, **for any client**, and removes the header before ownCloud runs. Neither this plugin nor ownCloud can tell the address was supplied by the client, so IP Bypass can be spoofed regardless of `trusted_proxies`. This also affects ownCloud itself (logs and anything else that relies on the client address).
+
+Clients on your LAN behind the reverse proxy happen to be unaffected: Apache refuses private addresses from a proxy it wasn't told to trust, so it leaves the header alone and ownCloud sees the proxy's address. IP Bypass then doesn't apply to them, and the plugin logs the warning above. Clients connecting from the internet have public addresses, which Apache accepts, so they can supply a fake one.
 
 If you use IP Bypass on that image, replace that file (for example with a volume mount) so Apache only accepts the header from your reverse proxy:
 
