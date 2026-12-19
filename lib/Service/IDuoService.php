@@ -35,9 +35,8 @@ interface IDuoService {
 
     /**
      * @param IUser $user
-     * @param string $remote_ip
      */
-    public function userEnabled(IUser $user, $remote_ip);
+    public function userEnabled(IUser $user);
 
     /**
      * @param IUser $user
@@ -51,11 +50,11 @@ interface IDuoService {
     public function validateChallenge(IUser $user, $challenge);
 
     /**
-     * Get IP address of client (either actual IP or from X-Forwarded-For header(s))
+     * Get IP address of client for IP Bypass, honoring trusted_proxies.
+     * Empty when the client can't be identified reliably (no bypass then).
      *
-     * @param array $headers
      * @return array
      */
-    public function getClient($headers);
+    public function getClient();
 
 }

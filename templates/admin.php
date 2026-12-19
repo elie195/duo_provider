@@ -24,6 +24,8 @@
       <!-- End advanced options area -->
       </div>
       <br>
+      <p><input id="auto-redirect-checkbox" class="checkbox indent" type="checkbox" <?php p($_['autoRedirect']==true ? 'checked' : '')?>>
+      <label for="auto-redirect-checkbox"> Redirect to Duo automatically?  <small>(skips the "Authenticate with Duo" button)</small></label></p>
       <p><input id="enabled-checkbox" class="checkbox indent" type="checkbox" <?php p($_['globalEnabled']==true ? 'checked' : '')?>>
       <label for="enabled-checkbox"> Duo Enabled?</label></p>
       <br>

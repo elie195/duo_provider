@@ -74,6 +74,14 @@ class ConfigService {
         $this->duoConfig->deleteAppValues($this->appName);
     }
 
+    public function getSystemValue($key, $default='') {
+        return $this->duoConfig->getSystemValue($key, $default);
+    }
+
+    public function warn($message) {
+        $this->logger->warning($message, array('app' => $this->appName));
+    }
+
     public function log($message) {
         $this->logger->error($message, array('app' => $this->appName));
     }

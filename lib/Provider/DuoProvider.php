@@ -35,27 +35,6 @@ class DuoProvider implements IProvider {
 	 */
     public function __construct(DuoService $duoService) {
 		$this->duoService = $duoService;
-
-		/**
-		* 
-		* Define getallheaders for nginx (issue 18) 
-		*
-		*/
-		if (!function_exists('getallheaders'))
-		{ 
-			function getallheaders() 
-			{ 
-				$headers = []; 
-				foreach ($_SERVER as $name => $value) 
-				{ 
-					if (substr($name, 0, 5) == 'HTTP_') 
-					{ 
-						$headers[str_replace(' ', '-', ucwords(strtolower(str_replace('_', ' ', substr($name, 5)))))] = $value; 
-					} 
-				} 
-				return $headers; 
-			} 
-		} 
     }
 
 
@@ -115,10 +94,7 @@ class DuoProvider implements IProvider {
 	 * @return boolean
 	 */
 	public function isTwoFactorAuthEnabledForUser(IUser $user) {
-		$headers = getallheaders();
-        // getClient returns either the X-Forwarded-For IP(s), if present, or the client remote IP
-		$remote_ip = $this->duoService->getClient($headers);
-        return $this->duoService->userEnabled($user, $remote_ip);
+		return $this->duoService->userEnabled($user);
 	}
 
 }

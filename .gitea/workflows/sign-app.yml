@@ -7,7 +7,9 @@ on:
   workflow_dispatch:
 
 env:
-  OC_VERSION: "10.16.1"
+  # Pinned by digest: this image receives the signing key, so a re-pushed tag
+  # must not change what runs. To update, look up the new tag's digest.
+  OC_IMAGE: "owncloud/server:10.16.1@sha256:6bf3c3a989a6ae92ff0dc8959149f8d348a24f0e5297033fbf4ee7ad679e5ced"
 
 jobs:
   sign:
@@ -25,6 +27,12 @@ jobs:
           cp -r "$GITHUB_WORKSPACE/." "$STAGING"
           rm -rf "$STAGING/.git"
           rm -rf "$STAGING/.gitea"
+          rm -rf "$STAGING/tests"  # test suite and its deps are not shipped
+          # Libraries' demo apps and tests: PHP files in app folders are
+          # web-reachable on Apache, so don't ship code that isn't needed
+          find "$STAGING/vendor" -mindepth 3 -maxdepth 3 -type d \
+            \( -name example -o -name examples -o -name tests -o -name .github \) \
+            -exec rm -rf {} +
           echo "STAGING=$STAGING" >> $GITHUB_ENV
       
       - name: Debug staging
@@ -34,40 +42,42 @@ jobs:
           ls -la "$STAGING/appinfo"
           docker run --rm \
             -v "$STAGING":/app-staging \
-            owncloud/server:$OC_VERSION \
+            "$OC_IMAGE" \
             ls -la /app-staging
 
       - name: Sign and package
+        env:
+          PRIVATE_KEY: ${{ secrets.OC_PRIVATE_KEY }}
+          CERTIFICATE: ${{ secrets.OC_CERTIFICATE }}
         run: |
-          docker run -d --name oc-signer \
-            -e PRIVATE_KEY="${{ secrets.OC_PRIVATE_KEY }}" \
-            -e CERTIFICATE="${{ secrets.OC_CERTIFICATE }}" \
+          # The key reaches the container on stdin only. Passing it with -e
+          # would store it in the container's config, readable with docker
+          # inspect on the (remote) Docker host for as long as the container
+          # exists. --rm and the cleanup step make sure it doesn't outlive the job.
+          docker run -d --rm --name oc-signer \
             --entrypoint sleep \
-            owncloud/server:$OC_VERSION 300
+            "$OC_IMAGE" 300
 
-          docker exec oc-signer mkdir -p /app-staging/duo
+          docker exec oc-signer mkdir -p /app-staging/duo /tmp/oc-certs
           docker cp "$STAGING/." oc-signer:/app-staging/duo
 
           # Delete any existing signature before signing
           docker exec oc-signer rm -f /app-staging/duo/appinfo/signature.json
 
+          printf '%s' "$PRIVATE_KEY" | docker exec -i oc-signer sh -c 'umask 077; cat > /tmp/oc-certs/app.key'
+          printf '%s' "$CERTIFICATE" | docker exec -i oc-signer sh -c 'cat > /tmp/oc-certs/app.crt'
+
           docker exec oc-signer /bin/bash -c "
-            mkdir -p /tmp/oc-certs && \
-            printf '%s' \"\$PRIVATE_KEY\" > /tmp/oc-certs/app.key && \
-            printf '%s' \"\$CERTIFICATE\" > /tmp/oc-certs/app.crt && \
-            chmod 600 /tmp/oc-certs/app.key && \
             cd /var/www/owncloud && \
             php occ integrity:sign-app \
               --privateKey=/tmp/oc-certs/app.key \
               --certificate=/tmp/oc-certs/app.crt \
-              --path=/app-staging/duo && \
-            tar -czf /tmp/duo.tar.gz -C /app-staging duo
+              --path=/app-staging/duo
           "
+          docker exec oc-signer rm -f /tmp/oc-certs/app.key
 
           docker cp oc-signer:/app-staging/duo/appinfo/signature.json \
             "$GITHUB_WORKSPACE/appinfo/signature.json"
-          docker cp oc-signer:/tmp/duo.tar.gz \
-            "$GITHUB_WORKSPACE/duo.tar.gz"
 
           docker rm -f oc-signer
 
@@ -110,4 +120,7 @@ jobs:
 
       - name: Clean up
         if: always()
-        run: rm -rf /tmp/oc-certs /tmp/app-staging
+        run: |
+          # Also covers a failed signing step, which skips its own docker rm
+          docker rm -f oc-signer >/dev/null 2>&1 || true
+          rm -rf /tmp/oc-certs /tmp/app-staging

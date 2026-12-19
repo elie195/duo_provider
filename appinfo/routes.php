@@ -22,6 +22,6 @@
 return [
     'routes' => [
         ['name' => 'admin#save_settings', 'url' => '/save-settings', 'verb' => 'POST'],
-        ['name' => 'admin#reset_settings', 'url' => '/reset-settings', 'verb' => 'GET'],
+        ['name' => 'admin#reset_settings', 'url' => '/reset-settings', 'verb' => 'POST'],
     ]
 ];

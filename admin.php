@@ -53,6 +53,7 @@ $params = [
     'networkList'    => \OC::$server->getConfig()->getAppValue('duo', 'networkList', ''),
     'netbiosDomain'  => \OC::$server->getConfig()->getAppValue('duo', 'netbiosDomain', ''),
     'netbiosEnabled' => \OC::$server->getConfig()->getAppValue('duo', 'netbiosEnabled', false),
+    'autoRedirect'   => \OC::$server->getConfig()->getAppValue('duo', 'autoRedirect', false),
 ];
 
 $tmpl = new OCP\Template('duo', 'admin');

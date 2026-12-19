@@ -1,0 +1,118 @@
+# Duo plugin test lab: recreates the issue #28 environment (official
+# owncloud/server image on Docker Swarm, behind HAProxy doing TLS, LDAP users).
+# Deploy with ./deploy.sh, not directly: it loads lab.env and renders configs.
+
+version: "3.8"
+
+services:
+  haproxy:
+    image: haproxy:2.8
+    user: root  # bind ports 80/443
+    ports:
+      # Host mode: HAProxy sees real client addresses. The default (ingress
+      # routing mesh) would replace them with a Docker-internal address.
+      - { target: 80, published: 80, protocol: tcp, mode: host }
+      - { target: 443, published: 443, protocol: tcp, mode: host }
+    configs:
+      - source: haproxy_cfg
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    secrets:
+      - source: haproxy_pem
+        target: haproxy.pem
+    networks:
+      - proxy
+    deploy:
+      placement:
+        constraints: [node.role == manager]
+
+  owncloud:
+    image: owncloud/server:${OWNCLOUD_VERSION}
+    environment:
+      OWNCLOUD_DOMAIN: ${LAB_HOSTNAME}
+      OWNCLOUD_TRUSTED_DOMAINS: ${LAB_HOSTNAME}
+      OWNCLOUD_OVERWRITE_CLI_URL: https://${LAB_HOSTNAME}
+      OWNCLOUD_OVERWRITE_PROTOCOL: https
+      OWNCLOUD_HTTP_COOKIE_SAMESITE: Lax
+      OWNCLOUD_DB_TYPE: mysql
+      OWNCLOUD_DB_HOST: mariadb
+      OWNCLOUD_DB_NAME: owncloud
+      OWNCLOUD_DB_USERNAME: owncloud
+      OWNCLOUD_DB_PASSWORD: ${DB_PASSWORD}
+      OWNCLOUD_MYSQL_UTF8MB4: "true"
+      OWNCLOUD_ADMIN_USERNAME: admin
+      OWNCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      OWNCLOUD_REDIS_ENABLED: "true"
+      OWNCLOUD_REDIS_HOST: redis
+    configs:
+      # Replaces the image's remoteip.conf, which trusts X-Forwarded-For
+      # from any client. Comment this out to reproduce the image default.
+      - source: remoteip_conf
+        target: /etc/apache2/conf-enabled/remoteip.conf
+    volumes:
+      - owncloud_data:/mnt/data
+    networks:
+      - proxy
+      - internal
+
+  mariadb:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: owncloud
+      MARIADB_USER: owncloud
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    command: ["--max-allowed-packet=128M", "--innodb-log-file-size=64M"]
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    networks:
+      - internal
+
+  redis:
+    image: redis:7
+    command: ["--databases", "1"]
+    networks:
+      - internal
+
+  ldap:
+    image: osixia/openldap:1.5.0
+    command: ["--copy-service"]
+    environment:
+      LDAP_ORGANISATION: Duo Lab
+      LDAP_DOMAIN: duolab.local
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD}
+    configs:
+      # Seeded on first start only (empty database)
+      - source: ldap_users
+        target: /container/service/slapd/assets/config/bootstrap/ldif/custom/50-users.ldif
+    volumes:
+      - ldap_data:/var/lib/ldap
+      - ldap_config:/etc/ldap/slapd.d
+    networks:
+      - internal
+
+networks:
+  proxy:
+    driver: overlay
+    ipam:
+      config:
+        - subnet: ${PROXY_SUBNET}
+  internal:
+    driver: overlay
+
+volumes:
+  owncloud_data:
+  mariadb_data:
+  ldap_data:
+  ldap_config:
+
+configs:
+  haproxy_cfg:
+    file: ./haproxy.cfg
+  remoteip_conf:
+    file: ./rendered/remoteip.conf
+  ldap_users:
+    file: ./rendered/users.ldif
+
+secrets:
+  haproxy_pem:
+    file: ./certs/haproxy.pem

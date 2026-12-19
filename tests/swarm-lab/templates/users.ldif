@@ -1,0 +1,16 @@
+dn: ou=people,dc=duolab,dc=local
+objectClass: organizationalUnit
+ou: people
+
+dn: uid=@LDAP_USER@,ou=people,dc=duolab,dc=local
+objectClass: inetOrgPerson
+objectClass: posixAccount
+objectClass: shadowAccount
+uid: @LDAP_USER@
+cn: @LDAP_USER@
+sn: Lab
+mail: @LDAP_USER_MAIL@
+uidNumber: 10001
+gidNumber: 10001
+homeDirectory: /home/@LDAP_USER@
+userPassword: @LDAP_USER_PASSWORD@
